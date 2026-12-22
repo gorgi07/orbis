@@ -1,5 +1,6 @@
 package ru.itmo.orb.web
 
+import org.slf4j.LoggerFactory
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -13,7 +14,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import ru.itmo.orb.api.ErrorResponse
 import ru.itmo.orb.service.*
 
-@RestControllerAdvice(assignableTypes = [PersonApi::class, LocationApi::class, OperationsApi::class, AuditApi::class])
+@RestControllerAdvice(assignableTypes = [PersonApi::class, LocationApi::class, OperationsApi::class, AuditApi::class, ImportApi::class])
 class ErrorHandler {
     @ExceptionHandler(NotFound::class)
     fun notFound(e: NotFound) =
@@ -39,6 +40,9 @@ class ErrorHandler {
     )
     fun malformed(e: Exception) =
         ResponseEntity.badRequest().body(ErrorResponse("Некорректный запрос: ${e.message?.take(120)}"))
+
+    @ExceptionHandler(org.springframework.web.multipart.MaxUploadSizeExceededException::class)
+    fun tooLarge(e: Exception) = ResponseEntity.status(413).body(ErrorResponse("Файл слишком большой (до 5 МБ)"))
 
     @ExceptionHandler(DataIntegrityViolationException::class)
     fun constraint(e: DataIntegrityViolationException) = ResponseEntity.status(HttpStatus.CONFLICT)

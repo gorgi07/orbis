@@ -13,11 +13,13 @@ class LocationService(
     private val locations: LocationRepository,
     private val people: PersonRepository,
     private val audit: AuditService,
-    private val events: ChangePublisher
+    private val events: ChangePublisher,
+    private val uniqueness: PersonUniquenessService,
+    private val mutations: MutationTransactions
 ) {
     private fun validate(input: LocationInput) {
         if (!input.y.isFinite()) throw InvalidInput("Координата Y должна быть конечным числом")
-        if (input.name != null && input.name.isBlank()) throw InvalidInput("Название не может быть пустым; оставьте null")
+        if (input.name != null && (input.name.isBlank() || input.name.length > 200)) throw InvalidInput("Название не может быть пустым; оставьте null")
     }
 
     private fun find(id: Long): Location = locations.findById(id).orElseThrow { NotFound("Локация #$id не найдена") }
@@ -34,38 +36,48 @@ class LocationService(
         return people.findByLocationId(id).map { it.toResponse() }
     }
 
-    @Transactional
-    fun create(input: LocationInput): LocationResponse {
+    fun create(input: LocationInput): LocationResponse = mutations.write {
         validate(input)
-        val saved = locations.saveAndFlush(Location(x = input.x, y = input.y, name = input.name?.trim()))
+        val candidate = Location(x = input.x, y = input.y, name = input.name?.trim())
+        uniqueness.checkLocation(BusinessRules.site(candidate))
+        val saved = locations.saveAndFlush(candidate)
         audit.record("LOCATION", saved.id, "CREATE", "after=${saved.toResponse()}")
         events.changed("LOCATION", saved.id, "CREATE")
-        return saved.toResponse()
+        saved.toResponse()
     }
 
-    @Transactional
-    fun update(id: Long, input: LocationInput): LocationResponse {
+    fun update(id: Long, input: LocationInput): LocationResponse = mutations.write {
         validate(input)
         val location = find(id)
         if (input.version == null || location.version != input.version) throw Conflict("Локация обновлена другим пользователем")
         val before = location.toResponse().toString()
+        uniqueness.checkLocation(
+            BusinessRules.site(
+                Location(
+                    id = id,
+                    x = input.x,
+                    y = input.y,
+                    name = input.name?.trim()
+                )
+            )
+        )
         location.x = input.x
         location.y = input.y
         location.name = input.name?.trim()
         locations.flush()
         audit.record("LOCATION", id, "UPDATE", "before=$before; after=${location.toResponse()}")
         events.changed("LOCATION", id, "UPDATE")
-        return location.toResponse()
+        location.toResponse()
     }
 
-    @Transactional
-    fun deleteAndReassign(id: Long, replacementId: Long?) {
-        val original = locations.findById(id).orElse(null) ?: return // idempotent DELETE
+    fun deleteAndReassign(id: Long, replacementId: Long?) = mutations.write {
+        val original = locations.findById(id).orElse(null) ?: return@write // idempotent DELETE
         if (id == replacementId) throw InvalidInput("Нужна другая локация")
         val linked = people.findByLocationId(id)
         if (linked.isNotEmpty() && replacementId == null)
             throw InvalidInput("Локация используется: необходимо указать другую локацию")
         val replacement = replacementId?.let { find(it) }
+        uniqueness.checkReassignment(linked.map { requireNotNull(it.id) }.toSet(), replacement?.id)
         linked.forEach { it.location = replacement }
         people.flush()
         locations.delete(original)

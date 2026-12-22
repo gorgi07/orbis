@@ -14,7 +14,8 @@ internal enum class AppScreen(val clientMode: String) {
     LOCATIONS("locations"),
     LOCATION_DETAIL("location-detail"),
     OPERATIONS("operations"),
-    AUDIT("audit")
+    AUDIT("audit"),
+    IMPORTS("imports")
 }
 
 internal fun Model.renderApp(screen: AppScreen, entityId: Number? = null): String {

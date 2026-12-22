@@ -6,6 +6,9 @@ import org.springframework.web.bind.annotation.GetMapping
 
 @Controller
 class UtilityPageController {
+    @GetMapping("/imports")
+    fun imports(model: Model): String = model.renderApp(AppScreen.IMPORTS)
+
     @GetMapping("/operations")
     fun operations(model: Model): String = model.renderApp(AppScreen.OPERATIONS)
 

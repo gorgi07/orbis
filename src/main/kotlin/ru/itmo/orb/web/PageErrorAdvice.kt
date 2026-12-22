@@ -16,9 +16,7 @@ import ru.itmo.orb.service.NotFound
 @ControllerAdvice(assignableTypes = [PeoplePageController::class, LocationPageController::class])
 class PageErrorAdvice {
     private fun renderNotFound(model: Model, message: String, request: HttpServletRequest): String {
-        val isLocation = request.requestURI
-            .removePrefix(request.contextPath)
-            .startsWith("/locations/")
+        val isLocation = request.requestURI.removePrefix(request.contextPath).startsWith("/locations")
         model.addAttribute("errorMessage", message)
         model.addAttribute("returnUrl", if (isLocation) "/locations" else "/people")
         model.addAttribute("returnLabel", if (isLocation) "Вернуться к локациям" else "Вернуться к людям")

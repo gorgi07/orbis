@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.context.annotation.Profile
 import org.springframework.security.crypto.password.PasswordEncoder
+import ru.itmo.orb.model.Role
 import ru.itmo.orb.repository.AppUserRepository
 import ru.itmo.orb.service.RegistrationService
 
@@ -42,6 +43,9 @@ class LocalDemoUsers {
                 logger.info("Local demo account '{}' password restored", username)
             }
         }
-        logger.info("Orbis local demo accounts ready: alice, bob")
+        // Local-only administrator, for history access and JMeter tests.
+        users.findByUsername("alice")?.let { it.role = Role.ADMIN; users.saveAndFlush(it) }
+        users.findByUsername("bob")?.let { it.role = Role.USER; users.saveAndFlush(it) }
+        logger.info("Orbis local demo accounts ready: alice (ADMIN), bob (USER)")
     }
 }

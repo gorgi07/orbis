@@ -1,101 +1,53 @@
 @startuml
-' One UML class diagram of core Orbis implementation.
-' Source snapshot: orbis-location-routing-refactored.zip; package renamed to ru.itmo.orb in user's version.
-' Auxiliary classes, DTO methods and minor page routes intentionally omitted for readability.
-title Orbis — UML-диаграмма классов приложения
-set namespaceSeparator none
-left to right direction
-skinparam backgroundColor #FFFFFF
-skinparam shadowing false
-skinparam defaultFontName DejaVu Sans
 skinparam classAttributeIconSize 0
-skinparam packageStyle rectangle
-skinparam linetype ortho
-skinparam ArrowColor #64748B
-hide empty methods
-
-package "ru.itmo.orb.web" as W {
-  class PersonApi <<REST>>
-  class LocationApi <<REST>>
-  class OperationsApi <<REST>>
-  class AuditApi <<REST>>
-  class PeoplePageController <<MVC>>
-  class LocationPageController <<MVC>>
-  class AuthController <<MVC>>
-}
-package "ru.itmo.orb.service" as S {
-  class PersonService <<Service>> {
-    +list(...): Page<PersonResponse>
-    +get(id: Int): PersonResponse
-    +create(input: PersonInput, key: String): IdentifierResponse
-    +update(id: Int, input: PersonInput): PersonResponse
-    +delete(id: Int): Unit
+hide empty members
+package model {
+  class Person {
+    id: Int
+    name: String
+    creationDate: ZonedDateTime
+    height: Double
+    weight: Double
+    version: Long
+    eyeColor: Color?
+    hairColor: Color?
+    nationality: Country?
   }
-  class LocationService <<Service>> {
-    +all(): List<LocationResponse>
-    +get(id: Long): LocationResponse
-    +linkedPeople(id: Long): List<PersonResponse>
-    +create(input: LocationInput): LocationResponse
-    +update(id: Long, input: LocationInput): LocationResponse
-    +deleteAndReassign(id: Long, replacementId: Long?): Unit
+  class Coordinates {
+    x: Int
+    y: Double
   }
-  class SpecialOperationsService <<Service>> {
-    +deleteOneByWeight(weight: Double, key: String): IdentifierResponse
-    +maxId(): PersonResponse?
-    +countShorterThan(height: Double): Long
-    +countHairColor(color: Color): Long
-    +countEyeColor(color: Color): Long
+  class Location {
+    id: Long
+    x: Long
+    y: Float
+    name: String?
+    version: Long
   }
-  class RegistrationService <<Service>> {
-    +register(username: String, password: String, confirmation: String): AppUser
+  class AppUser {
+    id: Long
+    username: String
+    passwordHash: String
+    role: Role
+    createdAt: Instant
   }
-  class AuditService <<Service>> {
-    +record(entity: String, id: Any?, action: String, details: String): Unit
-    +recent(): List<AuditEvent>
+  enum Role {
+    USER
+    ADMIN
   }
-  class IdempotencyService <<Service>> {
-    +execute(key: String, operation: String, fingerprint: String, work: () -> Int?): Pair<Int?, Boolean>
+  class ImportOperation {
+    id: Long
+    status: ImportStatus
+    importedCount: Int?
+    fileName: String
+    startedAt: Instant
+    finishedAt: Instant?
+    errorMessage: String?
   }
-  class ChangePublisher <<Service>> {
-    +changed(entity: String, id: Any?, action: String): Unit
-  }
-  class DataChanged <<data class>> {
-    +entity: String
-    +id: String
-    +action: String
-  }
-}
-package "ru.itmo.orb.repository" as R {
-  interface PersonRepository <<Spring Data JPA>>
-  interface LocationRepository <<Spring Data JPA>>
-  interface AppUserRepository <<Spring Data JPA>>
-  interface AuditRepository <<Spring Data JPA>>
-  interface IdempotencyRepository <<Spring Data JPA>>
-}
-package "ru.itmo.orb.model" as M {
-  class Person <<Entity>> {
-    +id: Int?
-    +name: String
-    +coordinates: Coordinates
-    +creationDate: ZonedDateTime
-    +eyeColor: Color?
-    +hairColor: Color?
-    +location: Location?
-    +height: Double
-    +weight: Double
-    +nationality: Country?
-    +version: Long
-  }
-  class Coordinates <<Embeddable>> {
-    +x: Int
-    +y: Double
-  }
-  class Location <<Entity>> {
-    +id: Long?
-    +x: Long
-    +y: Float
-    +name: String?
-    +version: Long
+  enum ImportStatus {
+    IN_PROGRESS
+    SUCCESS
+    FAILED
   }
   enum Color {
     RED
@@ -108,77 +60,162 @@ package "ru.itmo.orb.model" as M {
     ITALY
     SOUTH_KOREA
   }
-  class AppUser <<Entity>> {
-    +id: Long?
-    +username: String
-    +passwordHash: String
-    +createdAt: Instant
-  }
-  class AuditEvent <<Entity>> {
-    +id: Long?
-    +actor: String
-    +entityKind: String
-    +entityId: String?
-    +action: String
-    +details: String
-    +happenedAt: Instant
-  }
-  class IdempotencyRecord <<Entity>> {
-    +id: Long?
-    +actor: String
-    +requestKey: String
-    +operation: String
-    +fingerprint: String
-    +resultId: Int?
-  }
+  class AuditEvent
+  class IdempotencyRecord
+  Person *-- Coordinates
+  Person "0..*" --> "0..1" Location
+  Person ..> Color
+  Person ..> Country
+  AppUser --> Role
+  ImportOperation "0..*" --> "1" AppUser
+  ImportOperation --> ImportStatus
 }
-package "ru.itmo.orb.realtime" as RT {
-  class WebSocketConfig <<Configuration>>
-  class EventWebSocket <<WebSocket handler>> {
-    +onDataChanged(event: DataChanged): Unit
-  }
+package web {
+  class PersonApi
+  class LocationApi
+  class OperationsApi
+  class ImportApi
+  class AuditApi
+  class AuthController
+  class UtilityPageController
+  class PeoplePageController
+  class LocationPageController
+  class HomePageController
+  class PageLayoutAdvice
+  class PageErrorAdvice
+  class ErrorHandler
 }
-
-' Controller-to-service dependencies
-PersonApi ..> PersonService
-PeoplePageController ..> PersonService
-LocationApi ..> LocationService
-LocationPageController ..> LocationService
-OperationsApi ..> SpecialOperationsService
-AuditApi ..> AuditService
-AuthController ..> RegistrationService
-' Core service dependencies on persistence
-PersonService ..> PersonRepository
-PersonService ..> LocationRepository
-LocationService ..> LocationRepository
-LocationService ..> PersonRepository
-SpecialOperationsService ..> PersonRepository
-RegistrationService ..> AppUserRepository
-RegistrationService ..> AuditRepository
-AuditService ..> AuditRepository
-IdempotencyService ..> IdempotencyRepository
-' Cross-cutting collaborators. Stereotypes mark static dependencies, not direct calls.
-PersonService ..> AuditService
-PersonService ..> IdempotencyService
-PersonService ..> ChangePublisher
-LocationService ..> AuditService
-LocationService ..> ChangePublisher
-SpecialOperationsService ..> AuditService
-SpecialOperationsService ..> IdempotencyService
-SpecialOperationsService ..> ChangePublisher
-' Repository entity types
-PersonRepository ..> Person : entity
-LocationRepository ..> Location : entity
-AppUserRepository ..> AppUser : entity
-AuditRepository ..> AuditEvent : entity
-IdempotencyRepository ..> IdempotencyRecord : entity
-' Domain relationships
-Person "1" *-- "1" Coordinates : embedded
-Person "0..*" --> "0..1" Location : location
-Person ..> Color : eyeColor / hairColor
-Person ..> Country : nationality
-' Event handling
-ChangePublisher ..> DataChanged : publishes
-EventWebSocket ..> DataChanged : AFTER_COMMIT listener
-WebSocketConfig ..> EventWebSocket : configures
+package service {
+  class PersonService
+  class LocationService
+  class SpecialOperationsService
+  class RegistrationService
+  class ImportService {
+    +preview(file): ImportPreview
+    +execute(file): Execution
+    -persist(id, parsed): ImportResponse
+  }
+  class ImportParser {
+    +parse(file): ImportPreview
+  }
+  class ImportHistoryService {
+    +start(fileName): Long
+    +fail(id, message): ImportResponse
+    +history(page, size): ImportHistoryResponse
+    +recoverInterrupted()
+  }
+  class PersonUniquenessService {
+    +checkPerson(candidate, existing)
+    +checkLocation(candidate, existing)
+    +checkReassignment(ids, replacement)
+  }
+  class BusinessRules <<object>> {
+    +duplicate(a,b): Boolean
+    +personConflict(a,b): String?
+    +locationConflict(a,b): String?
+    +sameSite(a,b): Boolean
+  }
+  class MutationTransactions {
+    +write(action): T
+  }
+  class AuditService
+  class IdempotencyService
+  class ChangePublisher
+  class DataChanged
+}
+package repository {
+  interface PersonRepository
+  interface LocationRepository
+  interface AppUserRepository
+  interface ImportOperationRepository
+  interface AuditRepository
+  interface IdempotencyRepository
+}
+package api {
+  class PersonInput
+  class PersonResponse
+  class LocationInput
+  class LocationResponse
+  class ImportPerson
+  class ImportCoordinates
+  class ImportPreview
+  class ImportResponse
+  class ImportHistoryResponse
+  class PageResponse
+  ImportPreview *-- ImportPerson
+  ImportPerson *-- ImportCoordinates
+  ImportPerson --> LocationInput
+  ImportHistoryResponse --> PageResponse
+}
+package config {
+  class SecurityConfig
+  class LocalDemoUsers
+  class Lab2Startup
+  class Lab2Maintenance
+}
+package realtime {
+  class EventWebSocket
+  class WebSocketConfig
+}
+PersonApi --> PersonService
+LocationApi --> LocationService
+OperationsApi --> SpecialOperationsService
+AuditApi --> AuditService
+AuthController --> RegistrationService
+PeoplePageController --> PersonService
+LocationPageController --> LocationService
+ImportApi --> ImportService
+ImportApi --> ImportHistoryService
+PersonService --> PersonRepository
+PersonService --> LocationRepository
+PersonService --> PersonUniquenessService
+PersonService --> MutationTransactions
+PersonService --> AuditService
+PersonService --> IdempotencyService
+PersonService --> ChangePublisher
+LocationService --> LocationRepository
+LocationService --> PersonRepository
+LocationService --> PersonUniquenessService
+LocationService --> MutationTransactions
+LocationService --> ChangePublisher
+LocationService --> AuditService
+SpecialOperationsService --> PersonRepository
+SpecialOperationsService --> MutationTransactions
+SpecialOperationsService --> ChangePublisher
+SpecialOperationsService --> IdempotencyService
+SpecialOperationsService --> AuditService
+RegistrationService --> AppUserRepository
+RegistrationService --> AuditRepository
+ImportService --> ImportParser
+ImportService --> ImportHistoryService
+ImportService --> ImportOperationRepository
+ImportService --> PersonRepository
+ImportService --> LocationRepository
+ImportService --> PersonUniquenessService
+ImportService --> MutationTransactions
+ImportService --> ChangePublisher
+ImportParser --> ImportPreview
+ImportHistoryService --> ImportOperationRepository
+ImportHistoryService --> AppUserRepository
+PersonUniquenessService --> PersonRepository
+PersonUniquenessService --> LocationRepository
+PersonUniquenessService --> BusinessRules
+PersonRepository --> Person
+LocationRepository --> Location
+AppUserRepository --> AppUser
+ImportOperationRepository --> ImportOperation
+AuditService --> AuditRepository
+AuditRepository --> AuditEvent
+IdempotencyService --> IdempotencyRepository
+IdempotencyRepository --> IdempotencyRecord
+SecurityConfig --> AppUserRepository
+LocalDemoUsers --> RegistrationService
+LocalDemoUsers --> AppUserRepository
+Lab2Startup --> ImportHistoryService
+Lab2Startup --> Lab2Maintenance
+Lab2Maintenance --> PersonUniquenessService
+Lab2Maintenance --> AppUserRepository
+ChangePublisher ..> DataChanged
+EventWebSocket ..> DataChanged : AFTER_COMMIT
+WebSocketConfig --> EventWebSocket
 @enduml

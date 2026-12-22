@@ -1,0 +1,14 @@
+name: orbis-lab2-tests
+services:
+  db:
+    image: postgres:17-alpine
+    ports: ["127.0.0.1:55432:5432"]
+    environment:
+      POSTGRES_DB: orbis_lab2_test
+      POSTGRES_USER: orbis_test
+      POSTGRES_PASSWORD: orbis_test_only
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U orbis_test -d orbis_lab2_test"]
+      interval: 2s
+      timeout: 3s
+      retries: 30

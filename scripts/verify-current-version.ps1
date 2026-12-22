@@ -1,7 +1,7 @@
 # Run in PowerShell from the project root: .\scripts\verify-current-version.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$web = Join-Path $root 'src\main\kotlin\ru\itmo\personlab\web'
+$web = Join-Path $root 'src\main\kotlin\ru\itmo\orb\web'
 $routes = @(
   @{ Path = 'LocationPageController.kt'; Pattern = '/locations' },
   @{ Path = 'LocationPageController.kt'; Pattern = '/\{id\}' },

@@ -50,17 +50,13 @@ class PersonApi(private val service: PersonService) {
 class LocationApi(private val service: LocationService) {
     @GetMapping
     fun all() = service.all()
-
     @GetMapping("/{id}")
     fun one(@PathVariable id: Long) = service.get(id)
-
     @GetMapping("/{id}/people")
     fun people(@PathVariable id: Long) = service.linkedPeople(id)
-
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     fun create(@Valid @RequestBody input: LocationInput) = service.create(input)
-
     @PutMapping("/{id}")
     fun update(@PathVariable id: Long, @Valid @RequestBody input: LocationInput) = service.update(id, input)
 
@@ -79,13 +75,10 @@ class OperationsApi(private val service: SpecialOperationsService) {
 
     @GetMapping("/max-id")
     fun maxId() = service.maxId()
-
     @GetMapping("/count-height")
     fun shorterThan(@RequestParam height: Double) = CountResponse(service.countShorterThan(height))
-
     @GetMapping("/count-hair")
     fun hair(@RequestParam color: Color) = CountResponse(service.countHairColor(color))
-
     @GetMapping("/count-eyes")
     fun eyes(@RequestParam color: Color) = CountResponse(service.countEyeColor(color))
 }

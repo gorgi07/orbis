@@ -8,7 +8,7 @@ plugins {
 }
 
 group = "ru.itmo"
-version = "1.0.0"
+version = "2.0.0"
 java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
 repositories { mavenCentral() }
 allOpen { annotation("jakarta.persistence.Entity"); annotation("jakarta.persistence.Embeddable"); annotation("jakarta.persistence.MappedSuperclass") }
@@ -23,6 +23,7 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-flyway")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("tools.jackson.module:jackson-module-kotlin")
+    implementation("org.tomlj:tomlj:1.1.1")
     runtimeOnly("org.postgresql:postgresql")
     runtimeOnly("org.flywaydb:flyway-database-postgresql")
     developmentOnly("org.springframework.boot:spring-boot-devtools")
@@ -32,4 +33,4 @@ dependencies {
 }
 tasks.withType<Test> { useJUnitPlatform() }
 
- tasks.bootJar { archiveFileName.set("orbis.jar") }
+tasks.bootJar { archiveFileName.set("orbis.jar") }

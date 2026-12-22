@@ -1,0 +1,30 @@
+schemaVersion = 1
+
+[[people]]
+name = "Alexander Ivanov"
+height = 185.0
+weight = 78.5
+eyeColor = "BLUE"
+hairColor = "YELLOW"
+nationality = "ITALY"
+[people.coordinates]
+x = 120
+y = 45.5
+[people.location]
+x = 100
+y = 200.5
+name = "Rome"
+
+[[people]]
+name = "Michael Smith"
+height = 178.0
+weight = 75.0
+eyeColor = "BLUE"
+nationality = "USA"
+[people.coordinates]
+x = 80
+y = 50.0
+[people.location]
+x = 300
+y = 150.0
+name = "New York"

@@ -1,5 +1,5 @@
 'use strict';
-/* Orbis UI. The REST contract and the domain/business logic remain unchanged. */
+
 const root = document.querySelector('#app');
 const mode = root.dataset.mode;
 const currentId = Number(root.dataset.id || 0);
@@ -22,7 +22,7 @@ const prettyDate = value => value ? new Date(value).toLocaleString('ru-RU', {
     hour: '2-digit',
     minute: '2-digit'
 }) : '—';
-const prettyNumber = value => value == null ? '—' : Number(value).toLocaleString('ru-RU', {maximumFractionDigits: 5});
+const prettyNumber = value => value == null ? '—' : typeof value === 'string' && /^-?\d+$/.test(value) ? BigInt(value).toLocaleString('ru-RU') : Number(value).toLocaleString('ru-RU', {maximumFractionDigits: 5});
 const dash = '<span class="dash">—</span>';
 const symbol = {
     plus: '<path d="M12 5v14M5 12h14"/>',
@@ -96,8 +96,8 @@ function field(label, id, content, hint = '') {
     return `<div class="form-field"><label for="${id}">${label}</label>${content}${hint ? `<p class="form-hint">${hint}</p>` : ''}</div>`;
 }
 
-function numberInput(name, value, props = '') {
-    return `<input id="${name}" name="${name}" type="number" inputmode="decimal" step="any" ${props} value="${E(value ?? '')}">`;
+function numberInput(name, value, props = '', step = 'any') {
+    return `<input id="${name}" name="${name}" type="number" inputmode="decimal" step="${step}" ${props} value="${E(value ?? '')}">`;
 }
 
 function fieldSection(title, body, description = '') {
@@ -204,13 +204,13 @@ function personForm(p = {}) {
         field('Гражданство', 'nationality', `<select id="nationality" name="nationality">${options(countries, p.nationality, true, countryNames)}</select>`, 'Необязательное поле')
     )}
  ${fieldSection('Характеристики',
-        field('Рост, см *', 'height', numberInput('height', p.height ?? '', 'min="0.00000001" required placeholder="175"')) +
-        field('Вес, кг *', 'weight', numberInput('weight', p.weight ?? '', 'min="0.00000001" required placeholder="70"')) +
+        field('Рост, см *', 'height', numberInput('height', p.height ?? '', 'min="0" required placeholder="175"')) +
+        field('Вес, кг *', 'weight', numberInput('weight', p.weight ?? '', 'min="0" required placeholder="70"')) +
         field('Цвет глаз', 'eyeColor', `<select id="eyeColor" name="eyeColor">${options(colors, p.eyeColor, true, colorNames)}</select>`) +
         field('Цвет волос', 'hairColor', `<select id="hairColor" name="hairColor">${options(colors, p.hairColor, true, colorNames)}</select>`)
     )}
  ${fieldSection('Координаты',
-        field('Координата X *', 'coordinateX', numberInput('coordinateX', p.coordinateX ?? 0, 'step="1" required')) +
+        field('Координата X *', 'coordinateX', numberInput('coordinateX', p.coordinateX ?? 0, 'min="-2147483648" max="2147483647" required', '1')) +
         field('Координата Y *', 'coordinateY', numberInput('coordinateY', p.coordinateY ?? 0, 'required'))
     )}
  ${fieldSection('Расположение',
@@ -220,6 +220,10 @@ function personForm(p = {}) {
 }
 
 function personData(form, version = null) {
+    for (const key of ['height', 'weight']) {
+        const field = form.elements.namedItem(key);
+        if (!(field.valueAsNumber > 0)) throw new Error((key === 'height' ? 'Рост' : 'Вес') + ' должен быть больше нуля');
+    }
     const f = new FormData(form);
     const optional = name => f.get(name) || null;
     return {
@@ -281,7 +285,7 @@ function colorChip(value) {
 }
 
 function personRow(p) {
-    return `<tr class="clickable-row" data-person-row="${p.id}" tabindex="0" aria-label="Открыть карточку: ${E(p.name)}">
+    return `<tr class="clickable-row" data-person-row="${p.id}" data-version="${p.version}" tabindex="0" aria-label="Открыть карточку: ${E(p.name)}">
  <td class="numeric subtle-id">${p.id}</td>
  <td><a class="person-name" href="/people/${p.id}">${E(p.name)}</a></td>
  <td class="numeric">${prettyNumber(p.coordinateX)}</td><td class="numeric">${prettyNumber(p.coordinateY)}</td>
@@ -455,7 +459,12 @@ async function listPeople() {
             openRowActions(menuButton, [
                 {icon: 'eye', label: 'Открыть карточку', run: () => window.location.assign(`/people/${personId}`)},
                 {icon: 'pencil', label: 'Изменить', run: () => editPerson(personId)},
-                {icon: 'trash', label: 'Удалить', danger: true, run: () => deletePersonFromList(personId, personName)}
+                {
+                    icon: 'trash',
+                    label: 'Удалить',
+                    danger: true,
+                    run: () => deletePersonFromList(personId, personName, row.dataset.version)
+                }
             ]);
             return;
         }
@@ -482,17 +491,18 @@ async function listPeople() {
     await renderPeopleRows();
 }
 
-async function deletePersonFromList(id, name) {
+async function deletePersonFromList(id, name, version) {
     if (!await confirmAction({
         title: 'Удалить человека?',
         description: `Запись «${name}» будет удалена без возможности восстановления.`
     })) return;
     try {
-        await api(`/api/people/${id}`, {method: 'DELETE'});
+        await api(`/api/people/${id}?version=${version}`, {method: 'DELETE'});
         notify('Человек удалён');
         await renderPeopleRows();
     } catch (err) {
         notify(err.message, true);
+        await renderPeopleRows();
     }
 }
 
@@ -545,10 +555,11 @@ async function detail() {
                 description: `Запись «${p.name}» будет удалена без возможности восстановления.`
             })) return;
             try {
-                await api(`/api/people/${currentId}`, {method: 'DELETE'});
+                await api(`/api/people/${currentId}?version=${p.version}`, {method: 'DELETE'});
                 window.location.assign('/people');
             } catch (err) {
                 notify(err.message, true);
+                await detail();
             }
         };
     } catch (err) {
@@ -566,7 +577,7 @@ async function newPerson() {
 function locationForm(l = {}) {
     return `<form id="location-form">
  ${fieldSection('Данные локации', field('Название', 'lname', `<input id="lname" maxlength="200" placeholder="Например, Центральный офис" value="${E(l.name || '')}">`, 'Необязательное поле') +
-        field('Координата X *', 'lx', numberInput('lx', l.x ?? 0, 'step="1" required')) +
+        field('Координата X *', 'lx', `<input id="lx" name="lx" type="text" inputmode="text" pattern="-?[0-9]+" required value="${E(l.x ?? 0)}">`) +
         field('Координата Y *', 'ly', numberInput('ly', l.y ?? 0, 'required')))}
  <div class="form-actions form-actions-inset"><button class="btn btn-secondary" type="button" id="loc-cancel">Отмена</button><button class="btn btn-primary" type="submit">${icon('check', 16)} Сохранить</button></div></form>`;
 }
@@ -579,7 +590,7 @@ async function locationModal(l = null) {
         const button = event.target.querySelector('[type=submit]');
         button.disabled = true;
         const body = {
-            x: Number(document.getElementById('lx').value),
+            x: document.getElementById('lx').value,
             y: Number(document.getElementById('ly').value),
             name: document.getElementById('lname').value.trim() || null,
             version: l?.version ?? null
@@ -591,6 +602,7 @@ async function locationModal(l = null) {
             if (mode === 'location-detail') await locationDetail(); else await renderLocations();
         } catch (err) {
             notify(err.message, true);
+            await refresh();
         } finally {
             button.disabled = false;
         }
@@ -598,9 +610,16 @@ async function locationModal(l = null) {
 }
 
 async function removeLocation(l) {
+    let membership;
+    try {
+        membership = await api(`/api/locations/${l.id}/membership`);
+    } catch (err) {
+        notify(err.message, true);
+        return;
+    }
     const others = locations.filter(other => other.id !== l.id);
     openModal(modalHead('Удаление локации', `Запись №${l.id}`) +
-        `<section class="form-section"><p class="muted">Если к этой локации привязаны люди, необходимо выбрать другую локацию, к которой они будут перенесены.</p>
+        `<section class="form-section"><p class="muted">Связанных людей: ${membership.count}. Если есть связи, выберите площадку для переноса.</p>
  ${field('Куда перенести связанные записи', 'replacement', `<select id="replacement"><option value="">Без переноса (если связей нет)</option>${others.map(other => `<option value="${other.id}">${E(locationText(other))}</option>`).join('')}</select>`)}</section>
  <div class="form-actions form-actions-inset"><button class="btn btn-secondary" id="loc-cancel">Отмена</button><button class="btn btn-danger" id="loc-remove">${icon('trash', 16)} Продолжить</button></div>`);
     document.getElementById('loc-cancel').onclick = () => dialog.close();
@@ -612,11 +631,12 @@ async function removeLocation(l) {
             description: target ? 'Связанные люди будут перенесены в выбранную локацию.' : 'Локация будет удалена. Если есть связанные люди, сервер не позволит удалить её без переназначения.'
         })) return;
         try {
-            await api(`/api/locations/${l.id}${target ? '?replacementLocationId=' + encodeURIComponent(target) : ''}`, {method: 'DELETE'});
+            await api(`/api/locations/${l.id}?version=${l.version}&membership=${membership.token}${target ? '&replacementLocationId=' + encodeURIComponent(target) : ''}`, {method: 'DELETE'});
             notify('Локация удалена');
             if (mode === 'location-detail') window.location.assign('/locations'); else await renderLocations();
         } catch (err) {
             notify(err.message, true);
+            await refresh();
         }
     };
 }
@@ -703,7 +723,7 @@ function reportMessage(resultId, title, text = '') {
 
 async function operations() {
     root.innerHTML = pageHead('Инструменты', 'Действия с записями и быстрый подсчёт данных.') + `<div class="tools-grid">
- ${toolCard('trash', 'Удалить по весу', 'Удалится один человек с точно указанным весом.', `<form id="op-delete">${field('Вес, кг', 'delete-weight', numberInput('delete-weight', '', 'min="0.00000001" required placeholder="Например, 75"').replace('name="delete-weight"', 'name="weight"'))}<button class="btn btn-danger" type="submit">Удалить</button></form>`, 'r-delete', true)}
+ ${toolCard('trash', 'Удалить по весу', 'Удалится один человек с точно указанным весом.', `<form id="op-delete">${field('Вес, кг', 'delete-weight', numberInput('delete-weight', '', 'min="0" required placeholder="Например, 75"').replace('name="delete-weight"', 'name="weight"'))}<button class="btn btn-danger" type="submit">Удалить</button></form>`, 'r-delete', true)}
  ${toolCard('users', 'Последняя запись', 'Показать человека с самым большим номером.', `<div><button class="btn btn-secondary" id="op-max" type="button">${icon('search', 16)} Найти человека</button></div>`, 'r-max')}
  ${toolCard('chart', 'Рост ниже значения', 'Посчитать, сколько людей ниже указанного роста.', `<form id="op-height">${field('Рост, см', 'height-limit', numberInput('height-limit', '', 'required placeholder="Например, 170"').replace('name="height-limit"', 'name="height"'))}<button class="btn btn-secondary" type="submit">Посчитать</button></form>`, 'r-height')}
  ${toolCard('layers', 'По цвету волос', 'Посчитать людей с выбранным цветом волос.', `<form id="op-hair">${field('Цвет волос', 'hair-color', `<select id="hair-color" name="color">${options(colors, 'RED', false, colorNames)}</select>`)}<button class="btn btn-secondary" type="submit">Посчитать</button></form>`, 'r-hair')}
@@ -778,9 +798,158 @@ async function loadAudit() {
     }
 }
 
-async function refresh() {
-    if (dialog.open || confirmationDialog.open) return;
+let importPage = 0;
+
+async function uploadToml(path, file) {
+    const form = new FormData();
+    form.append('file', file);
+    const response = await fetch(path, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {Accept: 'application/json', [csrfHeader]: csrf},
+        body: form
+    });
+    if (response.redirected && response.url.includes('/login')) {
+        location.assign('/login');
+        throw new Error('Требуется авторизация');
+    }
+    let data;
+    try {
+        data = await response.json();
+    } catch {
+        throw new Error(`Ошибка сервера (${response.status})`);
+    }
+    if (!response.ok && !data.id) throw new Error(data.error || `Ошибка сервера (${response.status})`);
+    return data;
+}
+
+async function importsPage() {
+    root.innerHTML = pageHead('Импорт данных', 'Загрузите TOML-файл, проверьте записи и добавьте их одной операцией.', `<a href="/examples/people.toml" download class="btn btn-secondary">Скачать пример TOML</a>`) + `
+ <section class="card card-body import-card"><form id="import-form">
+ <div class="form-field"><label for="import-file">Файл TOML</label><input id="import-file" type="file" accept=".toml" required><p class="form-hint">UTF-8, до 5 МБ и 5000 записей. ID и дата создания генерируются автоматически.</p></div>
+ <div class="import-actions"><button type="button" id="import-preview" class="btn btn-secondary">Предварительный просмотр</button><button type="submit" id="import-submit" class="btn btn-primary">Импортировать</button></div>
+ </form><div id="import-result" role="status" class="import-result"></div><div id="import-preview-result" class="table-scroll"></div></section>
+ <section id="role-management" class="card card-body" hidden></section>
+ <section class="card import-history"><div class="card-header"><div><h2>История импорта</h2><p id="import-scope" class="form-hint"></p></div><button class="btn btn-secondary btn-small" id="import-refresh">Обновить</button></div><div id="import-history" class="table-scroll"></div><div class="table-footer" id="import-paging"></div></section>`;
+    const fileInput = document.getElementById('import-file'), previewBtn = document.getElementById('import-preview'),
+        submitBtn = document.getElementById('import-submit');
+    const result = document.getElementById('import-result'), preview = document.getElementById('import-preview-result');
+    fileInput.onchange = () => {
+        result.textContent = '';
+        preview.innerHTML = '';
+    };
+    const run = async (isPreview) => {
+        const file = fileInput.files[0];
+        if (!file) {
+            notify('Выберите TOML-файл', true);
+            return;
+        }
+        if (file.size > 5 * 1024 * 1024) {
+            notify('Размер файла превышает 5 МБ', true);
+            return;
+        }
+        previewBtn.disabled = submitBtn.disabled = fileInput.disabled = true;
+        result.textContent = isPreview ? 'Проверяем файл…' : 'Импорт выполняется…';
+        preview.innerHTML = '';
+        try {
+            const data = await uploadToml(isPreview ? '/api/imports/preview' : '/api/imports', file);
+            if (isPreview) {
+                result.textContent = `Файл корректен: ${data.count} записей. Проверка уникальности будет выполнена в транзакции импорта.`;
+                preview.innerHTML = `<table class="data-table"><thead><tr><th>Имя</th><th>Координаты</th><th>Рост / вес</th><th>Глаза / волосы</th><th>Национальность</th><th>Локация</th></tr></thead><tbody>${data.people.map(p => `<tr><td>${E(p.name)}</td><td>${E(p.coordinates.x)}, ${E(p.coordinates.y)}</td><td>${E(p.height)} / ${E(p.weight)}</td><td>${E(colorLabel(p.eyeColor))} / ${E(colorLabel(p.hairColor))}</td><td>${E(countryLabel(p.nationality))}</td><td>${p.location ? `${E(p.location.name)} (${E(p.location.x)}, ${E(p.location.y)})` : '—'}</td></tr>`).join('')}</tbody></table>`;
+            } else {
+                result.textContent = data.status === 'SUCCESS' ? `Операция №${data.id}: добавлено ${data.importedCount} человек.` : `Операция №${data.id} отклонена. ${data.errorMessage || 'Ошибка импорта'}. Ни один объект не добавлен.`;
+                notify(result.textContent, data.status !== 'SUCCESS');
+                importPage = 0;
+                await loadImportHistory();
+            }
+        } catch (err) {
+            result.textContent = err.message;
+            notify(err.message, true);
+        } finally {
+            previewBtn.disabled = submitBtn.disabled = fileInput.disabled = false;
+        }
+    };
+    previewBtn.onclick = () => run(true);
+    document.getElementById('import-form').onsubmit = e => {
+        e.preventDefault();
+        run(false);
+    };
+    document.getElementById('import-refresh').onclick = () => loadImportHistory();
+    await loadImportHistory();
+}
+
+function renderRoleManagement(admin) {
+    const panel = document.getElementById('role-management');
+    panel.hidden = !admin;
+    if (!admin) {
+        panel.replaceChildren();
+        return;
+    }
+    if (panel.firstElementChild) return;
+    panel.innerHTML = `<h2>Права пользователей</h2><form id="role-form"><label>Логин <input name="username" maxlength="40" required></label>
+ <label>Роль <select name="role"><option value="USER">Пользователь</option><option value="ADMIN">Администратор</option></select></label>
+ <button class="btn btn-secondary" type="submit">Применить</button></form>`;
+    panel.querySelector('form').onsubmit = async event => {
+        event.preventDefault();
+        const form = event.currentTarget, data = new FormData(form);
+        const username = String(data.get('username')).trim(), role = data.get('role');
+        if (!await confirmAction({
+            title: 'Изменить права?',
+            description: `Пользователь ${username}, новая роль ${role}.`,
+            button: 'Применить'
+        })) return;
+        try {
+            await api('/api/users/' + encodeURIComponent(username) + '/role', {method: 'PUT', body: {role}});
+            notify('Права сохранены');
+            await loadImportHistory();
+        } catch (err) {
+            notify(err.message, true);
+        }
+    };
+}
+
+async function loadImportHistory() {
+    const target = document.getElementById('import-history');
+    if (!target) return;
+    try {
+        const data = await api(`/api/imports?page=${importPage}&size=15`), page = data.operations;
+        document.getElementById('import-scope').textContent = data.allUsers ? 'Все пользователи (администратор)' : 'Только ваши операции';
+        renderRoleManagement(data.allUsers);
+        const labels = {IN_PROGRESS: 'Выполняется', SUCCESS: 'Успешно', FAILED: 'Ошибка'};
+        target.innerHTML = `<table class="data-table"><thead><tr><th>ID</th><th>Файл</th><th>Пользователь</th><th>Статус</th><th>Добавлено</th><th>Начало</th><th>Завершение</th><th>Ошибка</th></tr></thead><tbody>${page.content.map(o => `<tr><td>${E(o.id)}</td><td>${E(o.fileName)}</td><td>${E(o.username)}</td><td><span class="chip import-${E(o.status)}">${E(labels[o.status] || o.status)}</span></td><td>${o.status === 'SUCCESS' ? E(o.importedCount) : '—'}</td><td>${E(prettyDate(o.startedAt))}</td><td>${E(prettyDate(o.finishedAt))}</td><td>${E(o.errorMessage)}</td></tr>`).join('') || '<tr><td colspan="8">История пока пуста</td></tr>'}</tbody></table>`;
+        const paging = document.getElementById('import-paging');
+        paging.innerHTML = `<span>Страница ${page.number + 1} из ${Math.max(1, page.totalPages)} · Всего ${page.totalElements}</span><div class="import-actions"><button id="import-prev" class="btn btn-small btn-secondary" ${page.first ? 'disabled' : ''}>Назад</button><button id="import-next" class="btn btn-small btn-secondary" ${page.last ? 'disabled' : ''}>Далее</button></div>`;
+        document.getElementById('import-prev').onclick = () => {
+            importPage--;
+            loadImportHistory();
+        };
+        document.getElementById('import-next').onclick = () => {
+            importPage++;
+            loadImportHistory();
+        };
+    } catch (err) {
+        target.textContent = err.message;
+        notify(err.message, true);
+    }
+}
+
+async function refreshView() {
+    if (dialog.open || confirmationDialog.open) {
+        pendingRefresh = true;
+        return;
+    }
+    pendingRefresh = false;
     switch (mode) {
+        case 'new': {
+            const select = document.getElementById('locationId');
+            if (!select) break;
+            await loadLocations();
+            const selected = select.value;
+            select.replaceChildren(new Option('Не привязывать', ''), ...locations.map(l => new Option(locationText(l), String(l.id))));
+            if (selected && locations.some(l => String(l.id) === selected)) select.value = selected;
+            else if (selected) notify('Выбранная площадка удалена. Проверьте привязку', true);
+            break;
+        }
         case 'list':
             await renderPeopleRows();
             break;
@@ -796,20 +965,42 @@ async function refresh() {
         case 'audit':
             await loadAudit();
             break;
+        case 'imports':
+            await loadImportHistory();
+            break;
         default:
             break;
     }
 }
 
-dialog.addEventListener('close', () => {
-    if (mode !== 'new' && mode !== 'operations') refresh();
-});
+let refreshing = false;
+
+async function refresh() {
+    pendingRefresh = true;
+    if (refreshing || dialog.open || confirmationDialog.open) return;
+    refreshing = true;
+    try {
+        while (pendingRefresh && !dialog.open && !confirmationDialog.open) await refreshView();
+    } catch (err) {
+        notify(err.message, true);
+    } finally {
+        refreshing = false;
+    }
+}
+
+let pendingRefresh = false;
+for (const modal of [dialog, confirmationDialog]) {
+    modal.addEventListener('close', () => {
+        if (pendingRefresh) refresh();
+    });
+}
 let refreshTimer;
 
 function connectEvents() {
     const url = (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws/events';
     try {
         const socket = new WebSocket(url);
+        socket.onopen = () => refresh();
         socket.onmessage = () => {
             clearTimeout(refreshTimer);
             refreshTimer = setTimeout(() => {
@@ -847,6 +1038,9 @@ function connectEvents() {
                 break;
             case 'audit':
                 await audit();
+                break;
+            case 'imports':
+                await importsPage();
                 break;
             default:
                 root.innerHTML = '<div class="card card-body">Страница не найдена.</div>';

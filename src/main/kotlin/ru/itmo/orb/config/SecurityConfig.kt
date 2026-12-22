@@ -24,14 +24,23 @@ class SecurityConfig {
             ?: throw UsernameNotFoundException("Неверный логин или пароль")
         User.withUsername(account.username)
             .password(account.passwordHash)
-            .roles("USER")
+            .roles(account.role.name)
             .build()
     }
 
     @Bean
     fun filterChain(http: HttpSecurity): SecurityFilterChain {
         http.authorizeHttpRequests { requests ->
-            requests.requestMatchers("/css/**", "/js/**", "/icons/**", "/login", "/register", "/error", "/favicon.ico").permitAll()
+            requests.requestMatchers(
+                "/css/**",
+                "/js/**",
+                "/icons/**",
+                "/examples/**",
+                "/login",
+                "/register",
+                "/error",
+                "/favicon.ico"
+            ).permitAll()
                 .anyRequest().authenticated()
         }
             .formLogin { login ->

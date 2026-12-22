@@ -18,7 +18,9 @@ class PersonService(
     private val locations: LocationRepository,
     private val audit: AuditService,
     private val events: ChangePublisher,
-    private val idempotency: IdempotencyService
+    private val idempotency: IdempotencyService,
+    private val uniqueness: PersonUniquenessService,
+    private val mutations: MutationTransactions
 ) {
     private val sortFields = mapOf(
         "id" to "id", "name" to "name", "creationDate" to "creationDate",
@@ -66,6 +68,7 @@ class PersonService(
     }
 
     private fun validate(input: PersonInput) {
+        if (input.name.isBlank() || input.name.length > 200) throw InvalidInput("Имя: 1–200 символов")
         if (!input.coordinateY.isFinite() || !input.height.isFinite() || !input.weight.isFinite())
             throw InvalidInput("Все вещественные числа должны быть конечными")
         if (input.height <= 0 || input.weight <= 0) throw InvalidInput("Рост и вес должны быть больше нуля")
@@ -82,38 +85,39 @@ class PersonService(
         person.nationality = input.nationality
     }
 
-    @Transactional
-    fun create(input: PersonInput, key: String): IdentifierResponse {
+    fun create(input: PersonInput, key: String): IdentifierResponse = mutations.write {
         validate(input)
         val (id, replayed) = idempotency.execute(key, "person.create", input.copy(version = null).toString()) {
             val entity = Person()
             applyInput(entity, input)
+            uniqueness.checkPerson(BusinessRules.profile(entity))
             val saved = people.saveAndFlush(entity)
             val newId = requireNotNull(saved.id)
             audit.record("PERSON", newId, "CREATE", "after=${saved.toResponse()}")
             events.changed("PERSON", newId, "CREATE")
             newId
         }
-        return IdentifierResponse(id, replayed)
+        IdentifierResponse(id, replayed)
     }
 
-    @Transactional
-    fun update(id: Int, input: PersonInput): PersonResponse {
+    fun update(id: Int, input: PersonInput): PersonResponse = mutations.write {
         validate(input)
         val p = find(id)
         if (input.version == null || input.version != p.version)
             throw Conflict("Данные изменились у другого пользователя. Обновите страницу")
         val before = p.toResponse().toString()
+        val candidate = Person(id = id)
+        applyInput(candidate, input)
+        uniqueness.checkPerson(BusinessRules.profile(candidate))
         applyInput(p, input)
         people.flush()
         audit.record("PERSON", id, "UPDATE", "before=$before; after=${p.toResponse()}")
         events.changed("PERSON", id, "UPDATE")
-        return p.toResponse()
+        p.toResponse()
     }
 
-    @Transactional
-    fun delete(id: Int) {
-        val p = people.findById(id).orElse(null) ?: return // idempotent DELETE
+    fun delete(id: Int) = mutations.write {
+        val p = people.findById(id).orElse(null) ?: return@write // idempotent DELETE
         val before = p.toResponse().toString()
         people.delete(p)
         people.flush()

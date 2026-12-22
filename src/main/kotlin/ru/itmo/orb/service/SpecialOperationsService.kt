@@ -13,10 +13,10 @@ class SpecialOperationsService(
     private val people: PersonRepository,
     private val audit: AuditService,
     private val events: ChangePublisher,
-    private val idempotency: IdempotencyService
+    private val idempotency: IdempotencyService,
+    private val mutations: MutationTransactions
 ) {
-    @Transactional
-    fun deleteOneByWeight(weight: Double, key: String): IdentifierResponse {
+    fun deleteOneByWeight(weight: Double, key: String): IdentifierResponse = mutations.write {
         if (!weight.isFinite() || weight <= 0.0) throw InvalidInput("Вес должен быть конечным числом больше нуля")
         val (id, replayed) = idempotency.execute(key, "person.delete-by-weight", weight.toString()) {
             val p = people.findFirstByWeightOrderByIdAsc(weight) ?: return@execute null
@@ -28,7 +28,7 @@ class SpecialOperationsService(
             events.changed("PERSON", personId, "DELETE")
             personId
         }
-        return IdentifierResponse(id, replayed)
+        IdentifierResponse(id, replayed)
     }
 
     @Transactional(readOnly = true)

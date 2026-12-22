@@ -17,5 +17,8 @@ class AppUser(
     var passwordHash: String = "",
 
     @Column(name = "created_at", nullable = false, updatable = false)
-    var createdAt: Instant = Instant.now()
+    var createdAt: Instant = Instant.now(),
+
+    @Enumerated(EnumType.STRING) @Column(nullable = false, length = 16)
+    var role: Role = Role.USER
 )
